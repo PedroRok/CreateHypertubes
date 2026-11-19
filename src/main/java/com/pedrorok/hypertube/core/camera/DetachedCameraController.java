@@ -1,6 +1,5 @@
 package com.pedrorok.hypertube.core.camera;
 
-import com.pedrorok.hypertube.config.ClientConfig;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
@@ -53,10 +52,8 @@ public class DetachedCameraController {
 
     @Getter
     private float transition = 0f;
-    private float transitionTarget = 0f;
-    private long lastTransitionNanos = 0;
 
-    private static final float TRANSITION_DURATION = 0.5f;
+    private static final float TRANSITION_DURATION = 0.2f;
 
     @Getter
     @Setter
@@ -70,6 +67,7 @@ public class DetachedCameraController {
     }
 
     public void startCamera(Entity renderViewEntity) {
+        this.detached = true;
         Vec3 cameraPos = getRelativeCameraPos(renderViewEntity);
         this.currentPos = cameraPos;
         this.targetPos = cameraPos;
@@ -78,32 +76,16 @@ public class DetachedCameraController {
         this.pitch = this.targetPitch = 30;
     }
 
-    public void setTransitionTarget(float target) {
-        this.transitionTarget = Mth.clamp(target, 0f, 1f);
+    public void reset() {
+        detached = false;
+        transition = 0f;
+        cameraHorizontalCompensation = 0f;
+        checkDirection = null;
     }
 
-    public void snapTransition(float value) {
-        this.transition = Mth.clamp(value, 0f, 1f);
-        this.transitionTarget = this.transition;
-        this.lastTransitionNanos = 0;
-    }
-
-    public void tickTransition() {
-        long now = System.nanoTime();
-        if (lastTransitionNanos == 0) {
-            lastTransitionNanos = now;
-            return;
-        }
-        float dt = (now - lastTransitionNanos) / 1_000_000_000f;
-        lastTransitionNanos = now;
-        dt = Math.min(dt, 0.1f);
-
-        float step = dt / TRANSITION_DURATION;
-        if (transition < transitionTarget) {
-            transition = Math.min(transitionTarget, transition + step);
-        } else if (transition > transitionTarget) {
-            transition = Math.max(transitionTarget, transition - step);
-        }
+    public void tickTransition(boolean inTube, float deltaSeconds) {
+        float step = CameraSmoothing.clampDelta(deltaSeconds) / TRANSITION_DURATION;
+        transition = Mth.clamp(transition + (inTube ? step : -step), 0f, 1f);
     }
 
     public float getEasedTransition() {
@@ -131,7 +113,7 @@ public class DetachedCameraController {
         Vec3 cameraToPlayerNormal = cameraPos.subtract(entityPos).multiply(1, 0, 1).normalize();
         float yaw = (float) Math.toDegrees(Math.atan2(cameraToPlayerNormal.z, cameraToPlayerNormal.x)) + 90;
         yaw = Mth.wrapDegrees(yaw + cameraHorizontalCompensation);
-        return (((yaw - this.yaw + 540) % 360) - 180) * (1 - Math.min(lastMouseMov, 1));
+        return Mth.wrapDegrees(yaw - this.yaw) * (1 - Math.min(lastMouseMov, 1));
     }
 
     private float getCameraPitch(float entityPitch) {
@@ -173,19 +155,14 @@ public class DetachedCameraController {
     public void tickCameraPosRot(float deltaSeconds) {
         this.currentPos = this.currentPos.lerp(this.targetPos, CameraSmoothing.factor(SMOOTHING, deltaSeconds));
         float rotationSmoothing = CameraSmoothing.factor(SMOOTHING_ROTATION, deltaSeconds);
-        this.yaw = lerpAngle(this.yaw, this.targetYaw, rotationSmoothing);
+        this.yaw = Mth.rotLerp(rotationSmoothing, this.yaw, this.targetYaw);
         this.pitch = Mth.lerp(rotationSmoothing, this.pitch, this.targetPitch);
-    }
-
-    private float lerpAngle(float from, float to, float t) {
-        float delta = Mth.wrapDegrees(to - from);
-        return from + delta * t;
     }
 
     public static void tickCamera() {
         Minecraft mc = Minecraft.getInstance();
-        if ((mc.options.getCameraType().isFirstPerson() && ClientConfig.get().ALLOW_FPV_INSIDE_TUBE.get())
-            || mc.isPaused()
+        DetachedCameraController camera = get();
+        if (!camera.isDetached() || mc.isPaused()
             || !mc.isWindowActive()
             || mc.screen != null)
             return;
@@ -197,6 +174,6 @@ public class DetachedCameraController {
         double sensitivity = mc.options.sensitivity().get();
         double factor = sensitivity * 0.6 + 0.2;
         factor = factor * factor * factor * 8.0;
-        get().updateCameraRotation((float) (dx * factor), (float) (dy * factor), true);
+        camera.updateCameraRotation((float) (dx * factor), (float) (dy * factor), true);
     }
 }

@@ -10,6 +10,7 @@ import com.pedrorok.hypertube.core.escape.TubeEscapeHandler;
 import com.pedrorok.hypertube.core.placement.TubePlacement;
 import com.pedrorok.hypertube.core.sound.TubeSoundManager;
 import com.pedrorok.hypertube.core.travel.TravelConstants;
+import com.pedrorok.hypertube.core.travel.TravelManager;
 import com.pedrorok.hypertube.core.travel.TravellerEntity;
 import com.pedrorok.hypertube.core.travel.client.ClientTravelPathMover;
 import com.pedrorok.hypertube.core.travel.client.ClientTravelPathRender;
@@ -20,6 +21,8 @@ import net.createmod.catnip.render.DefaultSuperRenderTypeBuffer;
 import net.createmod.catnip.render.SuperRenderTypeBuffer;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -27,6 +30,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.*;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
  * @author Rok, Pedro Lucas nmm. Created on 23/04/2025
@@ -73,9 +77,38 @@ public class ClientEvents {
         float deltaSeconds = lastFrameTime == 0 ? 1 / CameraSmoothing.REFERENCE_RATE : (currentTime - lastFrameTime) / 1_000_000_000f;
         lastFrameTime = currentTime;
 
-        DetachedPlayerDirController.tickPlayer(deltaSeconds);
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && player.isAlive() && !player.isSpectator()
+                && !TravelManager.isRidingRagdoll(player) && ClientTravelPathMover.getData(player.getId()) != null) {
+            DetachedPlayerDirController.tickPlayer(deltaSeconds);
+        } else {
+            DetachedPlayerDirController.get().setDetached(false);
+        }
 
         ClientTravelPathMover.onRenderTick(partialTick);
+    }
+
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (!(event.getLevel() instanceof ClientLevel level)) return;
+        ClientTravelPathMover.clearPaths(level);
+        DetachedPlayerDirController.get().setDetached(false);
+        DetachedCameraController.get().reset();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        ClientTravelPathMover.stopMoving(event.getOldPlayer().getId());
+        DetachedPlayerDirController.get().setDetached(false);
+        DetachedCameraController.get().reset();
+    }
+
+    @SubscribeEvent
+    public static void onRenderHand(RenderHandEvent event) {
+        if (DetachedCameraController.get().isDetached()
+                && Minecraft.getInstance().gameRenderer.getMainCamera().isDetached()) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

@@ -17,6 +17,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -67,6 +68,13 @@ public class ClientTravelPathMover {
         if (level != null) releaseSubLevel(level.getEntity(entityId));
     }
 
+    public static void clearPaths(Level level) {
+        for (int entityId : ACTIVE_PATHS.keySet()) {
+            releaseSubLevel(level.getEntity(entityId));
+        }
+        ACTIVE_PATHS.clear();
+    }
+
     private static void releaseSubLevel(@Nullable Entity entity) {
         Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, null));
     }
@@ -114,8 +122,8 @@ public class ClientTravelPathMover {
 
             data.updateLogicalPosition();
             entity.setDeltaMovement(data.getCurrentVelocity());
-            if (data.isClientPlayer()) {
-                handleEntityDirection(data.getWorldDirection());
+            if (data.isClientPlayer() && entity instanceof LocalPlayer player) {
+                DetachedPlayerDirController.get().followDirection(player, data.getWorldDirection());
                 ClientTravelPathRender.handleClientPlayer(data);
             }
         }
@@ -141,13 +149,6 @@ public class ClientTravelPathMover {
 
             entity.moveTo(renderPos.x, renderPos.y, renderPos.z);
         }
-    }
-
-    private static void handleEntityDirection(Vec3 direction) {
-        float yaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
-        float pitch = (float) Math.toDegrees(Math.atan2(-direction.y, Math.sqrt(direction.x * direction.x + direction.z * direction.z)));
-        DetachedPlayerDirController.get().setDetached(true);
-        DetachedPlayerDirController.get().updateRotation(yaw, pitch);
     }
 
     public static void updateSegment(int entityId, int segment) {
@@ -241,10 +242,10 @@ public class ClientTravelPathMover {
         }
 
         public void updateLogicalPosition() {
-            if (isDone()) return;
-
             previousTraveled = traveled;
             previousLogicalPos = currentLogicalPos;
+            if (isDone()) return;
+
 
             traveled = Math.min(totalLength, traveled + travelSpeed);
             currentLogicalPos = pointAt(traveled);

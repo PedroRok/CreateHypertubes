@@ -15,7 +15,7 @@ public interface CameraAccessorMixin {
     void createHypertube$callSetPosition(double x, double y, double z);
 
     @Invoker("setRotation")
-    void createHypertube$callSetRotation(float yaw, float pitch);
+    void createHypertube$callSetRotation(float yaw, float pitch, float roll);
 
     @Invoker("move")
     void createHypertube$callMove(float x, float y, float z);
