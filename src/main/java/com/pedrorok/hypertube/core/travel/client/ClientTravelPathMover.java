@@ -5,6 +5,7 @@ import com.pedrorok.hypertube.core.camera.DetachedPlayerDirController;
 import com.pedrorok.hypertube.core.compat.Mods;
 import com.pedrorok.hypertube.core.compat.sable.SableCompat;
 import com.pedrorok.hypertube.core.connection.interfaces.ITubeActionPoint;
+import com.pedrorok.hypertube.core.travel.TravelManager;
 import com.pedrorok.hypertube.network.packets.ActionPointReachPacket;
 import com.pedrorok.hypertube.network.packets.FinishPathPacket;
 import com.pedrorok.hypertube.network.packets.MovePathPacket;
@@ -41,10 +42,12 @@ public class ClientTravelPathMover {
 
     public static void startMoving(MovePathPacket packet) {
         Minecraft mc = Minecraft.getInstance();
-        boolean isPlayer = mc.player.getId() == packet.entityId();
-        Entity entity = mc.level.getEntity(packet.entityId());
+        if (mc.level == null || mc.player == null || packet.pathPoints().isEmpty()) return;
+        if (!(mc.level.getEntity(packet.entityId()) instanceof LivingEntity entity)) return;
+        if (TravelManager.isRidingRagdoll(entity)) return;
+        boolean isPlayer = mc.player == entity;
 
-        Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, packet.actionPoints().iterator().next().getCenter()));
+        Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, packet.pathPoints().getFirst()));
         boolean junctionEnd = packet.isJunctionEnd();
         PathData pathData = new PathData(entity,
                 packet.pathPoints(),
@@ -55,16 +58,17 @@ public class ClientTravelPathMover {
                 packet.junctionDirection());
         ACTIVE_PATHS.put(packet.entityId(), pathData);
 
-        ClientTravelPathRender.handleStart(junctionEnd, pathData);
-        if (!isPlayer || !junctionEnd) return;
-        ClientKeyInputTracker.handlePlayerStart();
+        if (isPlayer) ClientTravelPathRender.handleStart();
     }
 
     public static void stopMoving(int entityId) {
-        PathData data = ACTIVE_PATHS.get(entityId);
-        if (data != null) {
-            ACTIVE_PATHS.remove(entityId);
-        }
+        if (ACTIVE_PATHS.remove(entityId) == null) return;
+        Level level = Minecraft.getInstance().level;
+        if (level != null) releaseSubLevel(level.getEntity(entityId));
+    }
+
+    private static void releaseSubLevel(@Nullable Entity entity) {
+        Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, null));
     }
 
     public static void updateEntitySpeed(SpeedChangePacket packet) {
@@ -89,13 +93,20 @@ public class ClientTravelPathMover {
             Entity entity = level.getEntity(id);
             if (entity == null || !entity.isAlive() || entity.isSpectator()) {
                 HypertubeMod.LOGGER.debug("Entity {} is no longer valid, removing from active paths", id);
+                releaseSubLevel(entity);
+                it.remove();
+                continue;
+            }
+
+            if (TravelManager.isRidingRagdoll(entity)) {
+                releaseSubLevel(entity);
                 it.remove();
                 continue;
             }
 
             if (data.isDone() && !data.isJunctionEnd()) {
                 PacketDistributor.sendToServer(new FinishPathPacket(entity.getUUID()));
-                Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, null));
+                releaseSubLevel(entity);
                 it.remove();
                 HypertubeMod.LOGGER.debug("Entity {} has finished its path, removing from active paths", id);
                 continue;
@@ -122,7 +133,8 @@ public class ClientTravelPathMover {
             PathData data = entry.getValue();
 
             Entity entity = level.getEntity(id);
-            if (entity == null || !entity.isAlive() || entity.isSpectator()) continue;
+            if (entity == null || !entity.isAlive() || entity.isSpectator()
+                    || TravelManager.isRidingRagdoll(entity)) continue;
             data.handleActionPoint((LivingEntity) entity);
 
             Vec3 renderPos = data.getRenderPosition(partialTicks);

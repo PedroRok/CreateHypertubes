@@ -21,7 +21,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Tuple;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -33,28 +32,20 @@ import org.jetbrains.annotations.Nullable;
  */
 public class ClientTravelPathRender {
 
-    private static MoveDirection lastValidMoveDir = MoveDirection.RIGHT;
     @Nullable
     private static Direction lastValidDirection = null;
-    private static boolean canChangeDirection = true;
-    private static boolean isTraveling = false;
+    private static boolean canChangeDirection;
+    private static boolean junctionReady;
 
-    protected static void handleStart(boolean endJunction, ClientTravelPathMover.PathData data) {
-        lastValidMoveDir = MoveDirection.RIGHT;
+    protected static void handleStart() {
         lastValidDirection = null;
-        if (!endJunction) return;
-        Level level = Minecraft.getInstance().player.level();
-        tryCacheDirectionTuple(level, data, MoveDirection.RIGHT);
-        PacketDistributor.sendToServer(new MoveDirectionPacket(lastValidMoveDir));
-        isTraveling = true;
-        canChangeDirection = level.getBlockState(data.getLastBlockPos()).getValue(HyperJunctionBlock.JUNCTION_MODE).equals(JunctionMode.AUTOMATIC);
+        junctionReady = false;
     }
 
     private static void tryCacheDirectionTuple(Level level, ClientTravelPathMover.PathData data, MoveDirection moveDirection) {
         Tuple<Direction, MoveDirection> directionTuple = JunctionDirectionUtils.resolveValidDirectionTuple(moveDirection, data.getLastBlockPos(), level, data.getJunctionDirection());
         if (directionTuple != null) {
             lastValidDirection = directionTuple.getA();
-            lastValidMoveDir = directionTuple.getB();
         } else {
             MoveDirection next = moveDirection.getNext();
             if (next == MoveDirection.RIGHT) return;
@@ -63,32 +54,37 @@ public class ClientTravelPathRender {
     }
 
     protected static void handleClientPlayer(ClientTravelPathMover.PathData data) {
-
         if (!data.isJunctionEnd()) return;
-        MoveDirection direction = canChangeDirection ? ClientKeyInputTracker.handlePlayerInputs() : lastValidMoveDir;
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) return;
+        Level level = player.level();
+        BlockPos junctionPos = data.getLastBlockPos();
+        if (!level.hasChunkAt(junctionPos)
+                || !(level.getBlockEntity(junctionPos) instanceof HyperJunctionBlockEntity junctionBlock)) return;
 
-
-        Tuple<Direction, MoveDirection> directionTuple = JunctionDirectionUtils.resolveValidDirectionTuple(direction, data.getLastBlockPos(), player.level(), data.getJunctionDirection());
-        if (directionTuple != null) {
-            direction = directionTuple.getB();
+        if (!junctionReady) {
+            var state = junctionBlock.getBlockState();
+            if (!state.hasProperty(HyperJunctionBlock.JUNCTION_MODE)) return;
+            canChangeDirection = state.getValue(HyperJunctionBlock.JUNCTION_MODE) == JunctionMode.AUTOMATIC;
+            tryCacheDirectionTuple(level, data, MoveDirection.RIGHT);
+            junctionReady = true;
         }
-        lastValidMoveDir = direction;
-        if (directionTuple != null) {
-            lastValidDirection = directionTuple.getA();
+
+        if (canChangeDirection) {
+            MoveDirection input = ClientKeyInputTracker.handlePlayerInputs();
+            if (ClientKeyInputTracker.hasPlayerPressedAnyKey()) {
+                Tuple<Direction, MoveDirection> choice = JunctionDirectionUtils.resolveValidDirectionTuple(
+                        input, junctionPos, level, data.getJunctionDirection());
+                if (choice != null) {
+                    lastValidDirection = choice.getA();
+                    PacketDistributor.sendToServer(new MoveDirectionPacket(choice.getB()));
+                }
+            }
         }
         if (lastValidDirection == null) return;
 
-        if (ClientKeyInputTracker.hasPlayerPressedAnyKey()) {
-            PacketDistributor.sendToServer(new MoveDirectionPacket(lastValidMoveDir));
-        }
-
         if (player.tickCount % 10 != 0)
             return;
-        if (!(player.level().getBlockEntity(data.getLastBlockPos()) instanceof HyperJunctionBlockEntity junctionBlock))
-            return;
-
         Direction renderDir = lastValidDirection;
         IConnection connectionInDirection = junctionBlock.getConnectionInDirection(renderDir);
 
@@ -99,7 +95,7 @@ public class ClientTravelPathRender {
             return;
 
 
-        boolean inverted = connection.isInverted(data.getLastBlockPos());
+        boolean inverted = connection.isInverted(junctionPos);
         BlockPos pos = connection.getFromPos().pos();
         TubePulseRenderer.start(pos, connection, inverted, 8, 0.08f, 0.6f, canChangeDirection ? ModColors.GREEN : ModColors.ORANGE, 5, false);
     }
@@ -110,15 +106,9 @@ public class ClientTravelPathRender {
         if (mc.options.hideGui || mc.gameMode.getPlayerMode() == GameType.SPECTATOR)
             return;
 
-        if (!isTraveling) return;
-        Entity cameraEntity = Minecraft.getInstance()
-                .getCameraEntity();
-        if (cameraEntity == null) {
-            isTraveling = false;
-            return;
-        }
+        if (!junctionReady || mc.getCameraEntity() == null) return;
         LocalPlayer player = mc.player;
-        if (player == null) return;
+        if (player == null || ClientTravelPathMover.getData(player.getId()) == null) return;
         if (!player.getPersistentData().getBoolean(TravelConstants.TRAVEL_TAG)) return;
         if (lastValidDirection == null) return;
 

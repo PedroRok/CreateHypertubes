@@ -30,6 +30,9 @@ public class HypertubeMod {
 
     public HypertubeMod(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(this::commonSetup);
+        modEventBus.addListener(ServerConfig::onLoading);
+        modEventBus.addListener(ServerConfig::onReloading);
+        modEventBus.addListener(ServerConfig::onUnloading);
 
         modContainer.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC, MOD_ID + "-client.toml");
         modContainer.registerConfig(ModConfig.Type.SERVER, ServerConfig.SPEC, MOD_ID + "-server.toml");

@@ -17,7 +17,6 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import org.jetbrains.annotations.NotNull;
 
@@ -29,19 +28,15 @@ import org.jetbrains.annotations.NotNull;
 public class ModServerEvents {
 
     @SubscribeEvent
-    public static void onServerStart(ServerStartingEvent event) {
-        ServerConfig.get().init();
-    }
-
-    @SubscribeEvent
     public static void onEntityTick(EntityTickEvent.Pre event) {
         if (!(event.getEntity() instanceof LivingEntity living)) return;
-        if (!ServerConfig.canEntityTravel(living.getType())) return;
-        TravelManager.entityTick(living);
-        if (event.getEntity().level().isClientSide) {
+        if (living.level().isClientSide) {
+            if (TravelManager.hasHyperTubeData(living)) TravelManager.entityTick(living);
             return;
         }
-        if (!(living instanceof Player player)) return;
+        boolean canTravel = ServerConfig.canEntityTravel(living.getType());
+        if (canTravel || TravelManager.hasHyperTubeData(living)) TravelManager.entityTick(living);
+        if (!canTravel || !(living instanceof Player player)) return;
         TubePlacement.tickPlayerServer(player);
     }
 

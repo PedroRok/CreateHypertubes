@@ -19,10 +19,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Tuple;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.RelativeMovement;
@@ -46,11 +48,14 @@ import static com.pedrorok.hypertube.core.travel.TravelConstants.*;
  */
 public class TravelManager {
 
+    private static final ResourceLocation RAGDOLL_SEAT =
+            ResourceLocation.fromNamespaceAndPath("sable_player_ragdoll", "ragdoll_seat");
+
     private static final Object2ObjectArrayMap<UUID, TravelPathMover> travelDataMap = new Object2ObjectArrayMap<>();
 
     @SuppressWarnings("D")
     public static boolean tryStartTravel(LivingEntity entity, BlockEntity blockEntity, Direction facingDirection, float speed) {
-        if (blockEntity == null) return false;
+        if (blockEntity == null || isRidingRagdoll(entity)) return false;
         BlockState state = blockEntity.getBlockState();
         BlockPos pos = blockEntity.getBlockPos();
         boolean isJunction = state.getBlock() instanceof HyperJunctionBlock;
@@ -113,6 +118,10 @@ public class TravelManager {
     }
 
     public static void entityTick(LivingEntity entity) {
+        if (hasHyperTubeData(entity) && isRidingRagdoll(entity)) {
+            if (!entity.level().isClientSide) finishTravel(EndTravelData.forced(entity));
+            return;
+        }
         handleCommon(entity);
         if (entity.level().isClientSide && entity instanceof Player player) {
             clientTick(player);
@@ -148,9 +157,16 @@ public class TravelManager {
         final LivingEntity entity = data.entity();
         final Level level = entity.level();
         if (level.isClientSide) return;
-        TravelPathMover pathMover = travelDataMap.get(entity.getUUID());
-        travelDataMap.remove(entity.getUUID());
+        TravelPathMover pathMover = travelDataMap.remove(entity.getUUID());
         entity.getPersistentData().putBoolean(TRAVEL_TAG, false);
+        if (isRidingRagdoll(entity)) {
+            Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, null));
+            entity.refreshDimensions();
+            syncPersistentData(entity);
+            HypertubeMod.LOGGER.debug("Travel interrupted by ragdoll mount: {}", entity.getName().getString());
+            return;
+        }
+        if (pathMover == null) return;
         entity.getPersistentData().putLong(LAST_TRAVEL_TIME, System.currentTimeMillis() + DEFAULT_TRAVEL_TIME);
         entity.getPersistentData().putLong(LAST_TRAVEL_BLOCKPOS, pathMover.getLastPos().asLong());
         float finalSpeed = pathMover.getTravelSpeed();
@@ -239,6 +255,11 @@ public class TravelManager {
         TravelPathMover travelPathData = travelDataMap.get(entity.getUUID());
         entity.resetFallDistance();
         travelPathData.tickEntity(entity);
+    }
+
+    public static boolean isRidingRagdoll(Entity entity) {
+        Entity vehicle = entity.getVehicle();
+        return vehicle != null && RAGDOLL_SEAT.equals(EntityType.getKey(vehicle.getType()));
     }
 
     public static boolean hasHyperTubeData(Entity entity) {
