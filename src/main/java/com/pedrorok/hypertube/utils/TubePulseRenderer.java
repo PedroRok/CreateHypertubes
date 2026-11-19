@@ -2,10 +2,12 @@ package com.pedrorok.hypertube.utils;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.pedrorok.hypertube.config.ClientConfig;
 import com.pedrorok.hypertube.core.connection.BezierConnection;
 import com.pedrorok.hypertube.core.connection.SimpleConnection;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
@@ -36,6 +38,7 @@ public final class TubePulseRenderer {
     private static final int RING_SEGMENTS = 4;
 
     private static final int DEFAULT_RING_COUNT = 3;
+    private static final int MAX_ACTIVE_PULSES = 24;
     private static final float DEFAULT_RING_SPACING = 1.5f;
     private static final float DEFAULT_SPEED = 0.6f;
     private static final int DEFAULT_COLOR = 0x55FF55;
@@ -56,8 +59,11 @@ public final class TubePulseRenderer {
 
     public static void start(BlockPos originBlockPos, BezierConnection connection, boolean invertDir,
                              int ringCount, float ringSpacing, float speed, int color, float fadeInDistance, float fadeOutDistance, boolean cutNearList, float ringRadius) {
-        Level level = Minecraft.getInstance().level;
-        if (level == null || connection == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        Level level = mc.level;
+        ParticleStatus particles = mc.options.particles().get();
+        if (level == null || connection == null || !ClientConfig.areTubeVisualEffectsEnabled()
+                || particles == ParticleStatus.MINIMAL || ACTIVE_EFFECTS.size() >= MAX_ACTIVE_PULSES) return;
 
         List<Vec3> relativePoints = connection.getRelativeBezierPoints(level, originBlockPos);
         if (relativePoints.size() < 2) return;
@@ -68,10 +74,11 @@ public final class TubePulseRenderer {
         }
 
         if (cutNearList) {
-            relativePoints = relativePoints.subList(Math.min(relativePoints.size() - 4, relativePoints.size() - 1), relativePoints.size());
+            relativePoints = relativePoints.subList(Math.max(0, relativePoints.size() - 4), relativePoints.size());
         }
 
-        ACTIVE_EFFECTS.add(new TubePulseEffect(originBlockPos, relativePoints, ringCount, ringSpacing, speed, color, fadeInDistance, fadeOutDistance, ringRadius));
+        int visibleRings = particles == ParticleStatus.DECREASED ? Math.min(2, ringCount) : ringCount;
+        ACTIVE_EFFECTS.add(new TubePulseEffect(originBlockPos, relativePoints, visibleRings, ringSpacing, speed, color, fadeInDistance, fadeOutDistance, ringRadius));
     }
 
     public static void start(BlockPos originBlockPos, SimpleConnection simpleConnection, boolean invertDir) {
@@ -97,6 +104,10 @@ public final class TubePulseRenderer {
 
     public static void onRenderLevelStage(PoseStack poseStack, float partialTick, Camera camera) {
         if (ACTIVE_EFFECTS.isEmpty()) return;
+        if (!ClientConfig.areTubeVisualEffectsEnabled() || Minecraft.getInstance().options.particles().get() == ParticleStatus.MINIMAL) {
+            clear();
+            return;
+        }
 
         float deltaTime = Minecraft.getInstance().getDeltaFrameTime();
 

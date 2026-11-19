@@ -32,6 +32,9 @@ public class HypertubeMod {
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
         modEventBus.addListener(this::commonSetup);
+        modEventBus.addListener(ServerConfig::onLoading);
+        modEventBus.addListener(ServerConfig::onReloading);
+        modEventBus.addListener(ServerConfig::onUnloading);
 
         ModLoadingContext.get()
                 .registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC, MOD_ID + "-client.toml");

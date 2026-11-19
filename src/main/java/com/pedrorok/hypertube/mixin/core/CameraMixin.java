@@ -5,21 +5,22 @@ import com.pedrorok.hypertube.core.camera.CameraSmoothing;
 import com.pedrorok.hypertube.core.camera.DetachedCameraController;
 import com.pedrorok.hypertube.core.camera.DetachedPlayerDirController;
 import com.pedrorok.hypertube.core.travel.TravelManager;
+import com.pedrorok.hypertube.core.travel.client.ClientTravelPathMover;
 import net.minecraft.client.Camera;
-import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Options;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -28,116 +29,95 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @SuppressWarnings("ALL")
 @Mixin(Camera.class)
-public class CameraMixin {
+public abstract class CameraMixin {
 
     @Shadow
     private boolean detached;
 
-    @Shadow
-    private Entity entity;
-
     @Unique
-    private long createHypertube$lastTickTime = 0;
+    private long createHypertube$lastTickTime;
 
-
-    @Unique
-    public void createHypertube$setDetachedExternal(boolean newDetached) {
-        this.detached = newDetached;
-    }
-
-    @Inject(method = "setup", at = @At("HEAD"), cancellable = true)
-    private void createHypertube$onSetup(BlockGetter p_90576_, Entity renderViewEntity, boolean isFrontView, boolean flipped, float PartialTicks, CallbackInfo ci) {
-        if (renderViewEntity == null) {
-            return;
-        }
-        Options options = Minecraft.getInstance().options;
-        Player player = Minecraft.getInstance().player;
-        if (renderViewEntity != player) return;
-
+    @Inject(method = "setup", at = @At("TAIL"))
+    private void createHypertube$onSetup(BlockGetter level, Entity renderViewEntity, boolean thirdPerson,
+                                         boolean flipped, float partialTick, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        Player player = mc.player;
         DetachedCameraController ctrl = DetachedCameraController.get();
-        boolean inTube = TravelManager.hasHyperTubeData(renderViewEntity);
-        boolean allowFpv = ClientConfig.get().ALLOW_FPV_INSIDE_TUBE.get();
-        boolean fpvInside = options.getCameraType().isFirstPerson() && allowFpv;
-
-        if (!inTube && !ctrl.isDetached()) {
-            DetachedPlayerDirController.get().setDetached(false);
+        if (player == null || renderViewEntity != player || !player.isAlive() || player.isSpectator()
+                || (!thirdPerson && ClientConfig.get().ALLOW_FPV_INSIDE_TUBE.get())) {
+            if (ctrl.isDetached()) ctrl.reset();
             return;
         }
 
-        if (fpvInside) {
-            ctrl.setDetached(false);
-            ctrl.snapTransition(0f);
-            this.createHypertube$setDetachedExternal(false);
-            if (!inTube) {
-                DetachedPlayerDirController.get().setDetached(false);
-            }
+        boolean inTube = TravelManager.hasHyperTubeData(player);
+        if (!ctrl.isDetached()) {
+            if (!inTube) return;
+            ctrl.startCamera(player);
+            createHypertube$lastTickTime = System.nanoTime();
+        }
+
+        long now = System.nanoTime();
+        float deltaSeconds = (now - createHypertube$lastTickTime) / 1_000_000_000f;
+        createHypertube$lastTickTime = now;
+        ctrl.tickTransition(inTube, deltaSeconds);
+        if (!inTube && ctrl.getTransition() == 0f) {
+            ctrl.reset();
             return;
         }
+        float blend = ctrl.getEasedTransition();
+        if (blend == 0f) return;
 
-        if (inTube) {
-            if (!ctrl.isDetached()) {
-                if (!allowFpv) {
-                    options.setCameraType(CameraType.THIRD_PERSON_BACK);
-                }
-                ctrl.startCamera(renderViewEntity);
-                ctrl.snapTransition(0.2f);
-                ctrl.setDetached(true);
-                this.createHypertube$setDetachedExternal(true);
-            }
-            ctrl.setTransitionTarget(1f);
-        } else {
-            ctrl.setTransitionTarget(0f);
-            // the travel is over: the player aims again right away, only the camera keeps easing back
-            DetachedPlayerDirController.get().setDetached(false);
-            if (ctrl.getTransition() <= 0.2f) {
-                ctrl.snapTransition(0f);
-                this.createHypertube$setDetachedExternal(false);
-                if (!allowFpv) {
-                    options.setCameraType(CameraType.FIRST_PERSON);
-                }
-                ctrl.setDetached(false);
-                return;
-            }
-            if (!allowFpv) {
-                options.setCameraType(CameraType.THIRD_PERSON_BACK);
-            }
-        }
-
-        Camera cameraObj = (Camera) (Object) this;
-        CameraAccessorMixin camera = (CameraAccessorMixin) cameraObj;
-
-        long currentTime = System.nanoTime();
-        float deltaSeconds = createHypertube$lastTickTime == 0
-                ? 1 / CameraSmoothing.REFERENCE_RATE
-                : (currentTime - createHypertube$lastTickTime) / 1000000000f;
-        createHypertube$lastTickTime = currentTime;
-
-        ctrl.tickCamera(renderViewEntity, deltaSeconds);
         createHypertube$doTick(player);
+        ctrl.tickCamera(player, deltaSeconds);
 
-        ctrl.tickTransition();
-        float eased = ctrl.getEasedTransition();
+        Camera camera = (Camera) (Object) this;
+        CameraAccessorMixin access = (CameraAccessorMixin) camera;
+        Vec3 basePosition = camera.getPosition();
+        float baseYaw = camera.getYRot();
+        float basePitch = camera.getXRot();
+        float orbitYaw = ctrl.getYaw() + (flipped ? 180f : 0f);
+        float orbitPitch = flipped ? -ctrl.getPitch() : ctrl.getPitch();
 
-        float firstPersonYaw = renderViewEntity.getViewYRot(PartialTicks);
-        float firstPersonPitch = renderViewEntity.getViewXRot(PartialTicks);
-        float orbitYaw = ctrl.getYaw() * (flipped ? -1 : 1);
-        float orbitPitch = ctrl.getPitch();
-        camera.callSetRotation(
-                Mth.rotLerp(eased, firstPersonYaw, orbitYaw),
-                Mth.lerp(eased, firstPersonPitch, orbitPitch));
+        this.detached = true;
+        access.callSetRotation(orbitYaw, orbitPitch);
+        if (createHypertube$usesPathPosition(player)) {
+            access.callSetPosition(player.getX(), player.getY(), player.getZ());
+        } else {
+            access.callSetPosition(
+                    Mth.lerp(partialTick, player.xo, player.getX()),
+                    Mth.lerp(partialTick, player.yo, player.getY()),
+                    Mth.lerp(partialTick, player.zo, player.getZ()));
+        }
+        double zoom = access.callGetMaxZoom(4.0D);
+        access.callMove(-zoom, 0f, 0f);
 
-        double eyeAdd = renderViewEntity.getEyeHeight() * (1f - eased);
-        camera.callSetPosition(
-                Mth.lerp(PartialTicks, renderViewEntity.xo, renderViewEntity.getX()),
-                Mth.lerp(PartialTicks, renderViewEntity.yo, renderViewEntity.getY()) + eyeAdd,
-                Mth.lerp(PartialTicks, renderViewEntity.zo, renderViewEntity.getZ()));
-
-        double zoom = camera.callGetMaxZoom(4.0D);
-        camera.callMove(-zoom * eased, 0.0F, 0.0F);
-
-        ci.cancel();
+        Vec3 position = basePosition.lerp(camera.getPosition(), blend);
+        access.callSetPosition(position.x, position.y, position.z);
+        access.callSetRotation(
+                Mth.rotLerp(blend, baseYaw, orbitYaw), Mth.lerp(blend, basePitch, orbitPitch));
     }
 
+    @Redirect(method = "setup", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/Camera;setPosition(DDD)V"))
+    private void createHypertube$useRenderedPosition(Camera camera, double x, double y, double z,
+                                                     BlockGetter level, Entity renderViewEntity,
+                                                     boolean thirdPerson, boolean flipped, float partialTick) {
+        Player player = Minecraft.getInstance().player;
+        if (player != null && renderViewEntity == player && createHypertube$usesPathPosition(player)) {
+            // The mover already interpolated the entity for this frame; retain the vanilla eye-height offset.
+            double interpolatedY = Mth.lerp((double) partialTick, player.yo, player.getY());
+            x = player.getX();
+            y += player.getY() - interpolatedY;
+            z = player.getZ();
+        }
+        ((CameraAccessorMixin) camera).callSetPosition(x, y, z);
+    }
+
+    @Unique
+    private static boolean createHypertube$usesPathPosition(Player player) {
+        return player.isAlive() && !player.isSpectator()
+                && ClientTravelPathMover.getData(player.getId()) != null;
+    }
 
     @Unique
     private void createHypertube$doTick(Player player) {
@@ -146,7 +126,7 @@ public class CameraMixin {
             DetachedCameraController.get().setCameraHorizontalCompensation(0);
             return;
         }
-        BlockPos playerBlockPos = new BlockPos((int) player.position().x, (int) player.position().y, (int) player.position().z);
+        BlockPos playerBlockPos = player.blockPosition();
         BlockPos relative = playerBlockPos.relative(Direction.EAST);
         boolean air = Minecraft.getInstance().level.getBlockState(relative).isAir();
 

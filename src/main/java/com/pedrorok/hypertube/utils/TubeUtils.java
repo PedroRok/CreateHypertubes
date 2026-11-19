@@ -23,7 +23,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public class TubeUtils {
 
-    public static float SPEED_MULTIPLIER = 1;
+    public static volatile float SPEED_MULTIPLIER = 1;
 
 
     public static ResponseDTO checkClickedHypertube(Level level, BlockPos pos, Direction direction) {

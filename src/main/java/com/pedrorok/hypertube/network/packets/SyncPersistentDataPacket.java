@@ -44,10 +44,14 @@ public record SyncPersistentDataPacket(int entityId, CompoundTag readData) imple
                 return;
             }
             CompoundTag data = entityByID.getPersistentData();
+            boolean wasTraveling = data.getBoolean(TravelConstants.TRAVEL_TAG);
             new HashSet<>(data.getAllKeys()).forEach(data::remove);
             data.merge(packet.readData);
             if (!data.getBoolean(TravelConstants.TRAVEL_TAG)) {
                 ClientTravelPathMover.stopMoving(packet.entityId);
+            }
+            if (wasTraveling != data.getBoolean(TravelConstants.TRAVEL_TAG)) {
+                entityByID.refreshDimensions();
             }
             if (!(entityByID instanceof ISyncPersistentData))
                 return;

@@ -139,6 +139,7 @@ public class TravelPathMover {
         while (!activeActionPoints.isEmpty()) {
             BlockPos actionPos = activeActionPoints.iterator().next();
             activeActionPoints.remove(actionPos);
+            actionPoints.remove(actionPos);
             Block block = entity.level().getBlockState(actionPos).getBlock();
             if (block instanceof ITubeActionPoint travelAction) {
                 travelAction.handleTravelPath(entity, this, actionPos);
@@ -190,8 +191,7 @@ public class TravelPathMover {
     }
 
     public void handleActionPoint(BlockPos actionPos) {
-        activeActionPoints.add(actionPos);
-        actionPoints.remove(actionPos);
+        if (actionPoints.remove(actionPos)) activeActionPoints.add(actionPos);
     }
 
     public void setChosenDirection(Direction direction) {

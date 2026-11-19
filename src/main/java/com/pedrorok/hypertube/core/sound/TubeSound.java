@@ -1,16 +1,13 @@
 package com.pedrorok.hypertube.core.sound;
 
-import lombok.Setter;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
-@Setter
 public class TubeSound extends AbstractTickableSoundInstance {
-
-    private float pitch;
 
     public TubeSound(SoundEvent soundEvent, float pitch) {
         super(soundEvent, SoundSource.BLOCKS, SoundInstance.createUnseededRandom());
@@ -26,7 +23,7 @@ public class TubeSound extends AbstractTickableSoundInstance {
     }
 
     public void fadeIn(float maxVolume) {
-        volume = Math.min(maxVolume, volume + .05f);
+        volume = Mth.approach(volume, maxVolume, 0.05f);
     }
 
     public void fadeOut() {
@@ -37,9 +34,8 @@ public class TubeSound extends AbstractTickableSoundInstance {
         return volume == 0;
     }
 
-    @Override
-    public float getPitch() {
-        return pitch;
+    public void approachPitch(float targetPitch) {
+        pitch = Mth.lerp(0.25f, pitch, targetPitch);
     }
 
     public void stopSound() {

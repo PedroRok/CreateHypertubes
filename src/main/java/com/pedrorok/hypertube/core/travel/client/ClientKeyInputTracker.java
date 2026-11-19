@@ -1,11 +1,9 @@
 package com.pedrorok.hypertube.core.travel.client;
 
-import com.pedrorok.hypertube.network.packets.MoveDirectionPacket;
 import com.pedrorok.hypertube.registry.ModSounds;
 import com.pedrorok.hypertube.core.data.MoveDirection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import com.pedrorok.hypertube.network.NetworkHandler;
 
 /**
  * @author Rok, Pedro Lucas nmm. 16/06/2026
@@ -18,10 +16,6 @@ public class ClientKeyInputTracker {
     private static boolean wasRightDown = false;
 
     private static MoveDirection lastDirection = MoveDirection.RIGHT;
-
-    public static void handlePlayerStart() {
-        NetworkHandler.INSTANCE.sendToServer(new MoveDirectionPacket(lastDirection));
-    }
 
     public static MoveDirection handlePlayerInputs() {
         var options = Minecraft.getInstance().options;

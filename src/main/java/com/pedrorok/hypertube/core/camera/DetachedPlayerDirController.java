@@ -38,24 +38,23 @@ public class DetachedPlayerDirController {
     private boolean detached = false;
 
 
-    private float rotatingYaw = 0;
+    private boolean nearVertical;
 
-    public void updateRotation(float newYaw, float newPitch) {
+    public void followDirection(LocalPlayer player, Vec3 direction) {
         if (!detached) {
-            yaw = newYaw;
-            pitch = newPitch;
-            return;
+            yaw = targetYaw = player.getYRot();
+            pitch = targetPitch = player.getXRot();
+            nearVertical = false;
+            detached = true;
         }
+        if (direction.lengthSqr() < 1.0e-8) return;
 
-        boolean goingUp = pitch >= 85;
-        boolean goingDown = pitch <= -85;
-        if (!goingUp && !goingDown) {
-            rotatingYaw = newYaw;
-        } else {
-            newYaw = rotatingYaw+=5;
+        double horizontalLength = Math.hypot(direction.x, direction.z);
+        targetPitch = (float) Math.toDegrees(Math.atan2(-direction.y, horizontalLength));
+        nearVertical = Math.abs(targetPitch) >= (nearVertical ? 82f : 85f);
+        if (!nearVertical) {
+            targetYaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
         }
-        this.targetYaw = newYaw;
-        this.targetPitch = newPitch;
     }
 
     public void tickPlayerDirection(float deltaSeconds) {
@@ -63,15 +62,10 @@ public class DetachedPlayerDirController {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) return;
         float smoothing = CameraSmoothing.factor(SMOOTHING_ROTATION, deltaSeconds);
-        this.yaw = lerpAngle(this.yaw, this.targetYaw, smoothing);
+        this.yaw = Mth.rotLerp(smoothing, this.yaw, this.targetYaw);
         this.pitch = Mth.lerp(smoothing, this.pitch, this.targetPitch);
         player.setYRot(this.yaw);
         player.setXRot(this.pitch);
-    }
-
-    private float lerpAngle(float from, float to, float t) {
-        float delta = Mth.wrapDegrees(to - from);
-        return from + delta * t;
     }
 
     public static void tickPlayer(float deltaSeconds) {

@@ -1,6 +1,7 @@
 package com.pedrorok.hypertube.core.travel.client;
 
 import com.pedrorok.hypertube.HypertubeMod;
+import com.pedrorok.hypertube.config.ClientConfig;
 import com.pedrorok.hypertube.core.camera.DetachedPlayerDirController;
 import com.pedrorok.hypertube.core.compat.Mods;
 import com.pedrorok.hypertube.core.compat.sable.SableCompat;
@@ -10,12 +11,15 @@ import com.pedrorok.hypertube.network.packets.ActionPointReachPacket;
 import com.pedrorok.hypertube.network.packets.FinishPathPacket;
 import com.pedrorok.hypertube.network.packets.MovePathPacket;
 import com.pedrorok.hypertube.network.packets.SpeedChangePacket;
+import com.pedrorok.hypertube.registry.ModParticles;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import lombok.Getter;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -41,10 +45,11 @@ public class ClientTravelPathMover {
 
     public static void startMoving(MovePathPacket packet) {
         Minecraft mc = Minecraft.getInstance();
-        boolean isPlayer = mc.player.getId() == packet.entityId();
-        Entity entity = mc.level.getEntity(packet.entityId());
+        if (mc.level == null || mc.player == null || packet.pathPoints().isEmpty()) return;
+        if (!(mc.level.getEntity(packet.entityId()) instanceof LivingEntity entity)) return;
+        boolean isPlayer = mc.player == entity;
 
-        Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, packet.actionPoints().iterator().next().getCenter()));
+        Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, packet.pathPoints().get(0)));
         boolean junctionEnd = packet.isJunctionEnd();
         PathData pathData = new PathData(entity,
                 packet.pathPoints(),
@@ -55,9 +60,7 @@ public class ClientTravelPathMover {
                 packet.junctionDirection());
         ACTIVE_PATHS.put(packet.entityId(), pathData);
 
-        ClientTravelPathRender.handleStart(junctionEnd, pathData);
-        if (!isPlayer || !junctionEnd) return;
-        ClientKeyInputTracker.handlePlayerStart();
+        if (isPlayer) ClientTravelPathRender.handleStart();
     }
 
     public static void stopMoving(int entityId) {
@@ -77,11 +80,29 @@ public class ClientTravelPathMover {
         DetachedPlayerDirController.get().setDetached(false);
     }
 
+    public static void clearPaths(Level level) {
+        ACTIVE_PATHS.forEach((entityId, path) -> releasePathHolds(path, level.getEntity(entityId)));
+        ACTIVE_PATHS.clear();
+    }
+
     public static void updateEntitySpeed(SpeedChangePacket packet) {
         PathData data = ACTIVE_PATHS.get(packet.entityId());
-        if (data != null) {
-            data.travelSpeed = packet.newSpeed();
+        if (data == null) return;
+
+        if (packet.newSpeed() > data.travelSpeed && data.isClientPlayer() && ClientConfig.areTubeVisualEffectsEnabled()) {
+            Minecraft mc = Minecraft.getInstance();
+            LocalPlayer player = mc.player;
+            ParticleStatus particles = mc.options.particles().get();
+            if (player != null && player.getId() == packet.entityId()
+                    && particles != ParticleStatus.MINIMAL && player.tickCount >= data.nextAccelerationEffectTick) {
+                Vec3 direction = data.getWorldDirection();
+                Vec3 origin = player.position().subtract(direction.scale(0.65)).add(0, 0.35, 0);
+                player.level().addParticle(ModParticles.SUCTION_PARTICLE.get(), origin.x, origin.y, origin.z,
+                        direction.x * 0.04, direction.y * 0.04, direction.z * 0.04);
+                data.nextAccelerationEffectTick = player.tickCount + (particles == ParticleStatus.ALL ? 8 : 16);
+            }
         }
+        data.travelSpeed = packet.newSpeed();
     }
 
     public static void onClientTick() {
@@ -99,6 +120,7 @@ public class ClientTravelPathMover {
             Entity entity = level.getEntity(id);
             if (entity == null || !entity.isAlive() || entity.isSpectator()) {
                 HypertubeMod.LOGGER.debug("Entity {} is no longer valid, removing from active paths", id);
+                releasePathHolds(data, entity);
                 it.remove();
                 continue;
             }
@@ -113,8 +135,8 @@ public class ClientTravelPathMover {
 
             data.updateLogicalPosition();
             entity.setDeltaMovement(data.getCurrentVelocity());
-            if (data.isClientPlayer()) {
-                handleEntityDirection(data.getWorldDirection());
+            if (data.isClientPlayer() && entity instanceof LocalPlayer player) {
+                DetachedPlayerDirController.get().followDirection(player, data.getWorldDirection());
                 ClientTravelPathRender.handleClientPlayer(data);
             }
         }
@@ -141,13 +163,6 @@ public class ClientTravelPathMover {
         }
     }
 
-    private static void handleEntityDirection(Vec3 direction) {
-        float yaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
-        float pitch = (float) Math.toDegrees(Math.atan2(-direction.y, Math.sqrt(direction.x * direction.x + direction.z * direction.z)));
-        DetachedPlayerDirController.get().setDetached(true);
-        DetachedPlayerDirController.get().updateRotation(yaw, pitch);
-    }
-
     public static void updateSegment(int entityId, int segment) {
         PathData data = ACTIVE_PATHS.get(entityId);
         if (data != null) {
@@ -162,7 +177,9 @@ public class ClientTravelPathMover {
     public static class PathData {
         private final List<Vec3> points;
         private final Set<BlockPos> actionPoints;
+        @Getter
         private double travelSpeed;
+        private int nextAccelerationEffectTick;
 
         private final Vec3[] route;
         private final double[] cumulative;
@@ -239,10 +256,10 @@ public class ClientTravelPathMover {
         }
 
         public void updateLogicalPosition() {
-            if (isDone()) return;
-
             previousTraveled = traveled;
             previousLogicalPos = currentLogicalPos;
+            if (isDone()) return;
+
 
             traveled = Math.min(totalLength, traveled + travelSpeed);
             currentLogicalPos = pointAt(traveled);

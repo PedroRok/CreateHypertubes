@@ -4,8 +4,8 @@ import com.pedrorok.hypertube.core.travel.TravelConstants;
 import com.pedrorok.hypertube.utils.TubeUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.common.ForgeConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -31,8 +31,7 @@ public class ServerConfig {
 
     public final ForgeConfigSpec.BooleanValue TUBE_COLLISION;
 
-    private final Set<EntityType<?>> cachedWhitelist = new HashSet<>();
-    private final Set<EntityType<?>> cachedBlacklist = new HashSet<>();
+    private volatile EntityTravelRules entityTravelRules;
 
     private ServerConfig(ForgeConfigSpec.Builder builder) {
         builder.comment("Change these settings to customize the server-side behavior of the mod.")
@@ -116,22 +115,41 @@ public class ServerConfig {
         return INSTANCE;
     }
 
-    public void init() {
-        loadEntityList(ENTITY_WHITELIST.get(), cachedWhitelist);
-        loadEntityList(ENTITY_BLACKLIST.get(), cachedBlacklist);
-
-        TubeUtils.SPEED_MULTIPLIER = SPEED_MULTIPLIER.get().floatValue();
+    public static void onLoading(ModConfigEvent.Loading event) {
+        refresh(event);
     }
 
-    private void loadEntityList(List<? extends String> entityIds, Set<EntityType<?>> targetSet) {
-        targetSet.clear();
+    public static void onReloading(ModConfigEvent.Reloading event) {
+        refresh(event);
+    }
+
+    public static void onUnloading(ModConfigEvent.Unloading event) {
+        if (event.getConfig().getSpec() == SPEC) {
+            INSTANCE.entityTravelRules = null;
+        }
+    }
+
+    private static void refresh(ModConfigEvent event) {
+        if (event.getConfig().getSpec() == SPEC) {
+            INSTANCE.init();
+        }
+    }
+
+    private void init() {
+        TubeUtils.SPEED_MULTIPLIER = SPEED_MULTIPLIER.get().floatValue();
+        entityTravelRules = new EntityTravelRules(ENTITY_LIST_MODE.get(),
+                loadEntityList(ENTITY_WHITELIST.get()), loadEntityList(ENTITY_BLACKLIST.get()));
+    }
+
+    private Set<EntityType<?>> loadEntityList(List<? extends String> entityIds) {
+        Set<EntityType<?>> entityTypes = new HashSet<>();
         for (String entityId : entityIds) {
             try {
                 ResourceLocation location = ResourceLocation.tryParse(entityId);
                 EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.get(location);
 
                 if (entityType != null) {
-                    targetSet.add(entityType);
+                    entityTypes.add(entityType);
                 } else {
                     System.err.println("[Hypertube] Unknown entity type in config: " + entityId);
                 }
@@ -139,6 +157,7 @@ public class ServerConfig {
                 System.err.println("[Hypertube] Invalid entity ID in config: " + entityId + " - " + e.getMessage());
             }
         }
+        return Set.copyOf(entityTypes);
     }
 
     public static boolean canEntityTravel(EntityType<?> type) {
@@ -147,21 +166,28 @@ public class ServerConfig {
     }
 
     public boolean canEntityTravel(EntityType<?> entityType, boolean isInTag) {
-        return switch (ENTITY_LIST_MODE.get()) {
+        EntityTravelRules rules = entityTravelRules;
+        if (rules == null) return false;
+        return switch (rules.mode()) {
             case TAG_ONLY -> isInTag;
-            case WHITELIST -> cachedWhitelist.contains(entityType);
-            case BLACKLIST -> !cachedBlacklist.contains(entityType);
-            case TAG_WITH_BLACKLIST -> isInTag && !cachedBlacklist.contains(entityType);
+            case WHITELIST -> rules.whitelist().contains(entityType);
+            case BLACKLIST -> !rules.blacklist().contains(entityType);
+            case TAG_WITH_BLACKLIST -> isInTag && !rules.blacklist().contains(entityType);
         };
     }
 
     public Set<EntityType<?>> getWhitelist() {
-        return cachedWhitelist;
+        EntityTravelRules rules = entityTravelRules;
+        return rules == null ? Set.of() : rules.whitelist();
     }
 
     public Set<EntityType<?>> getBlacklist() {
-        return cachedBlacklist;
+        EntityTravelRules rules = entityTravelRules;
+        return rules == null ? Set.of() : rules.blacklist();
     }
+
+    private record EntityTravelRules(EntityListMode mode, Set<EntityType<?>> whitelist,
+                                     Set<EntityType<?>> blacklist) {}
 
     public enum EntityListMode {
         TAG_ONLY,

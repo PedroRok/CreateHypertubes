@@ -1,6 +1,6 @@
 package com.pedrorok.hypertube.mixin.core;
 
-import com.pedrorok.hypertube.core.travel.TravelConstants;
+import com.pedrorok.hypertube.core.travel.TravelManager;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -17,10 +17,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = HumanoidModel.class, priority = 1001)
 public abstract class PlayerModelMixin {
 
-    @Inject(method = "setupAnim*", at = @At("RETURN"), cancellable = true)
-    private void onSetupAnim(LivingEntity entity, float limbSwing, float limbSwingAmount,
-                             float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
-        if (!entity.getPersistentData().getBoolean(TravelConstants.TRAVEL_TAG)) return;
+
+    @Inject(method = "setupAnim*", at = @At("RETURN"))
+    private void createHypertube$onSetupAnim(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                                             float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
+        if (!TravelManager.hasHyperTubeData(entity)) return;
 
 
         HumanoidModel<?> model = (HumanoidModel<?>) (Object) this;
@@ -85,6 +86,5 @@ public abstract class PlayerModelMixin {
             ModelPart cloak = accessor.createHypertube$getCloak();
             cloak.visible = false;
         }
-        ci.cancel();
     }
 }

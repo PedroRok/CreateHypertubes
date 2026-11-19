@@ -9,13 +9,11 @@ import com.pedrorok.hypertube.utils.TubeUtils;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
-import net.minecraftforge.event.server.ServerStartingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -32,19 +30,15 @@ import net.minecraftforge.event.level.BlockEvent;
 public class ModServerEvents {
 
     @SubscribeEvent
-    public static void onServerStart(ServerStartingEvent event) {
-        ServerConfig.get().init();
-    }
-
-    @SubscribeEvent
     public static void onEntityTick(LivingEvent.LivingTickEvent event) {
         LivingEntity living = event.getEntity();
-        if (!ServerConfig.canEntityTravel(living.getType())) return;
-        TravelManager.entityTick(living);
         if (living.level().isClientSide) {
+            if (TravelManager.hasHyperTubeData(living)) TravelManager.entityTick(living);
             return;
         }
-        if (!(living instanceof Player player)) return;
+        boolean canTravel = ServerConfig.canEntityTravel(living.getType());
+        if (canTravel || TravelManager.hasHyperTubeData(living)) TravelManager.entityTick(living);
+        if (!canTravel || !(living instanceof Player player)) return;
         TubePlacement.tickPlayerServer(player);
     }
 
@@ -55,8 +49,6 @@ public class ModServerEvents {
             return;
 
         event.setNewSize(EntityDimensions.fixed(0.5F, 0.5F));
-        if (entity.level().isClientSide) return;
-        entity.setPose(Pose.CROUCHING);
     }
 
 
