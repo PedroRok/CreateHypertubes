@@ -14,7 +14,6 @@ import com.pedrorok.hypertube.network.packets.SyncPersistentDataPacket;
 import com.pedrorok.hypertube.utils.JunctionDirectionUtils;
 import com.pedrorok.hypertube.utils.MessageUtils;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -26,7 +25,6 @@ import net.minecraft.util.Tuple;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -34,8 +32,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.UUID;
@@ -123,27 +119,12 @@ public class TravelManager {
             return;
         }
         handleCommon(entity);
-        if (entity.level().isClientSide && entity instanceof Player player) {
-            clientTick(player);
-            return;
-        }
-        if (entity.level().isClientSide) return;
-        handleServer(entity);
+        if (!entity.level().isClientSide) handleServer(entity);
     }
 
     private static void handleCommon(LivingEntity entity) {
         if (hasHyperTubeData(entity)) {
             entity.refreshDimensions();
-        }
-    }
-
-    @OnlyIn(Dist.CLIENT)
-    private static void clientTick(Player player) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) return;
-        if (!mc.player.is(player)) return;
-        if (hasHyperTubeData(player)) {
-            TubeSoundManager.TravelSound.enableClientPlayerSound(player, 0.8F, 1.0F);
         }
     }
 
@@ -177,7 +158,10 @@ public class TravelManager {
 
         if (data.isJunctionEnd() && !data.isForced()) {
             BlockEntity blockState = level.getBlockEntity(pathMover.getLastPos());
-            if (!tryStartTravel(entity, blockState, data.direction(), pathMover.getTravelSpeed())) return;
+            if (!tryStartTravel(entity, blockState, data.direction(), pathMover.getTravelSpeed())) {
+                entity.refreshDimensions();
+                return;
+            }
             TubeSoundManager.playTubeSuctionSound(entity, pathMover.getLastPos().getCenter(), 0.5f, 1.2f);
             return;
         }
@@ -214,7 +198,7 @@ public class TravelManager {
         entity.setDeltaMovement(lastDir.scale(Math.max(finalSpeed, 1f)));
         entity.hurtMarked = true;
 
-        entity.setPose(Pose.SWIMMING);
+        entity.refreshDimensions();
 
         TubeSoundManager.playTubeSuctionSound(entity, entity.position());
 
@@ -250,6 +234,8 @@ public class TravelManager {
         if (!travelDataMap.containsKey(entity.getUUID())) {
             if (!entity.getPersistentData().getBoolean(TRAVEL_TAG)) return;
             entity.getPersistentData().putBoolean(TRAVEL_TAG, false);
+            entity.refreshDimensions();
+            syncPersistentData(entity);
             return;
         }
         TravelPathMover travelPathData = travelDataMap.get(entity.getUUID());

@@ -1,6 +1,7 @@
 package com.pedrorok.hypertube.core.travel.client;
 
 import com.pedrorok.hypertube.HypertubeMod;
+import com.pedrorok.hypertube.config.ClientConfig;
 import com.pedrorok.hypertube.core.camera.DetachedPlayerDirController;
 import com.pedrorok.hypertube.core.compat.Mods;
 import com.pedrorok.hypertube.core.compat.sable.SableCompat;
@@ -10,11 +11,13 @@ import com.pedrorok.hypertube.network.packets.ActionPointReachPacket;
 import com.pedrorok.hypertube.network.packets.FinishPathPacket;
 import com.pedrorok.hypertube.network.packets.MovePathPacket;
 import com.pedrorok.hypertube.network.packets.SpeedChangePacket;
+import com.pedrorok.hypertube.registry.ModParticles;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import lombok.Getter;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
@@ -81,9 +84,22 @@ public class ClientTravelPathMover {
 
     public static void updateEntitySpeed(SpeedChangePacket packet) {
         PathData data = ACTIVE_PATHS.get(packet.entityId());
-        if (data != null) {
-            data.travelSpeed = packet.newSpeed();
+        if (data == null) return;
+
+        if (packet.newSpeed() > data.travelSpeed && data.isClientPlayer() && ClientConfig.areTubeVisualEffectsEnabled()) {
+            Minecraft mc = Minecraft.getInstance();
+            LocalPlayer player = mc.player;
+            ParticleStatus particles = mc.options.particles().get();
+            if (player != null && player.getId() == packet.entityId()
+                    && particles != ParticleStatus.MINIMAL && player.tickCount >= data.nextAccelerationEffectTick) {
+                Vec3 direction = data.getWorldDirection();
+                Vec3 origin = player.position().subtract(direction.scale(0.65)).add(0, 0.35, 0);
+                player.level().addParticle(ModParticles.SUCTION_PARTICLE.get(), origin.x, origin.y, origin.z,
+                        direction.x * 0.04, direction.y * 0.04, direction.z * 0.04);
+                data.nextAccelerationEffectTick = player.tickCount + (particles == ParticleStatus.ALL ? 8 : 16);
+            }
         }
+        data.travelSpeed = packet.newSpeed();
     }
 
     public static void onClientTick() {
@@ -165,7 +181,9 @@ public class ClientTravelPathMover {
     public static class PathData {
         private final List<Vec3> points;
         private final Set<BlockPos> actionPoints;
+        @Getter
         private double travelSpeed;
+        private int nextAccelerationEffectTick;
 
         private final Vec3[] route;
         private final double[] cumulative;

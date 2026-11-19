@@ -1,11 +1,13 @@
 package com.pedrorok.hypertube.blocks.blockentities.parent;
 
 import com.pedrorok.hypertube.blocks.HyperEntranceBlock;
+import com.pedrorok.hypertube.config.ClientConfig;
 import com.pedrorok.hypertube.config.ServerConfig;
 import com.pedrorok.hypertube.core.sound.TubeSoundManager;
 import com.pedrorok.hypertube.registry.ModParticles;
 import com.pedrorok.hypertube.registry.ModSounds;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.ParticleStatus;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -83,7 +85,9 @@ public abstract class TravelInteractTubeBlockEntity extends TubeBlockEntity {
 
         boolean isOpen = state.getValue(HyperEntranceBlock.OPEN);
 
-        LocalPlayer player = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) return;
         Vec3 source = pos.getCenter();
         Vec3 listener = player.position();
 
@@ -101,8 +105,12 @@ public abstract class TravelInteractTubeBlockEntity extends TubeBlockEntity {
 
         double distance = player.distanceToSqr(source);
 
-        if (isOpen) {
-            spawnSuctionParticle(level, pos, state.getValue(HyperEntranceBlock.FACING));
+        if (isOpen && distance <= 64 && ClientConfig.areTubeVisualEffectsEnabled()) {
+            ParticleStatus particles = mc.options.particles().get();
+            int interval = particles == ParticleStatus.ALL ? 3 : 8;
+            if (particles != ParticleStatus.MINIMAL && (level.getGameTime() + pos.asLong()) % interval == 0) {
+                spawnSuctionParticle(level, pos, state.getValue(HyperEntranceBlock.FACING));
+            }
         }
 
         sound.enableClientPlayerSound(

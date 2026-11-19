@@ -1,15 +1,14 @@
 package com.pedrorok.hypertube.core.sound;
 
-import com.pedrorok.hypertube.core.camera.DetachedCameraController;
+import com.pedrorok.hypertube.core.travel.client.ClientTravelPathMover;
 import com.pedrorok.hypertube.registry.ModSounds;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.protocol.game.ClientboundSoundPacket;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -28,7 +27,14 @@ public class TubeSoundManager {
 
     @OnlyIn(Dist.CLIENT)
     public static void tickClientPlayerSounds() {
-        TravelSound.tickClientPlayerSounds();
+        TravelSound.tick();
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    public static void stopClientSounds() {
+        TravelSound.stop();
+        ambientSounds.values().forEach(TubeAmbientSound::stopSound);
+        ambientSounds.clear();
     }
 
     @OnlyIn(Dist.CLIENT)
@@ -51,11 +57,7 @@ public class TubeSoundManager {
 
         @OnlyIn(Dist.CLIENT)
         public void enableClientPlayerSound(Entity e, Vec3 normal, double distance, boolean isOpen) {
-            if (e != Minecraft.getInstance()
-                    .getCameraEntity())
-                return;
-
-            if (distance > 32) {
+            if (e != Minecraft.getInstance().getCameraEntity() || distance > 32) {
                 tickClientPlayerSounds();
                 return;
             }
@@ -72,7 +74,7 @@ public class TubeSoundManager {
                         .play(travelSound);
             }
             travelSound.updateLocation(normal);
-            travelSound.setPitch(pitch);
+            travelSound.approachPitch(pitch);
             travelSound.fadeIn(maxVolume);
         }
 
@@ -95,47 +97,38 @@ public class TubeSoundManager {
         }
     }
 
-    public static class TravelSound {
-        private static boolean isClientPlayerInTravel;
-
+    @OnlyIn(Dist.CLIENT)
+    private static class TravelSound {
         private static TubeSound travelSound;
 
-        @OnlyIn(Dist.CLIENT)
-        public static void enableClientPlayerSound(Entity e, float maxVolume, float pitch) {
-            if (e != Minecraft.getInstance()
-                    .getCameraEntity())
+        private static void tick() {
+            Minecraft mc = Minecraft.getInstance();
+            LocalPlayer player = mc.player;
+            ClientTravelPathMover.PathData path = player == null ? null : ClientTravelPathMover.getData(player.getId());
+            if (path == null || player != mc.getCameraEntity()) {
+                if (travelSound != null) {
+                    travelSound.fadeOut();
+                    if (travelSound.isFaded()) stop();
+                }
                 return;
+            }
 
-            isClientPlayerInTravel = true;
-
-            float cameraYaw = Math.abs(DetachedCameraController.get().getYaw());
-            float cameraPitch = Math.abs(DetachedCameraController.get().getPitch());
-
-            float yRot = Math.abs(Minecraft.getInstance().player.getYRot());
-            float xRot = Math.abs(Minecraft.getInstance().player.getXRot());
-
-            float equalYaw = Math.abs(cameraYaw - yRot);
-            float equalPitch = Math.abs(cameraPitch - xRot);
-
+            float speed = Mth.clamp((float) path.getTravelSpeed(), 0.43f, 3f);
+            boolean firstPerson = !mc.gameRenderer.getMainCamera().isDetached();
+            float pitch = Mth.clamp((firstPerson ? 0.85f : 1.05f) + speed * 0.14f, 0.9f, 1.5f);
+            float volume = Mth.clamp((firstPerson ? 0.48f : 0.34f) + speed * 0.14f, 0.35f, 0.85f);
             if (travelSound == null || travelSound.isStopped()) {
                 travelSound = new TubeSound(ModSounds.TRAVELING.get(), pitch);
-                Minecraft.getInstance()
-                        .getSoundManager()
-                        .play(travelSound);
+                mc.getSoundManager().play(travelSound);
             }
-            boolean isCameraInside = equalYaw < 12 && equalPitch < 12;
-            travelSound.setPitch(isCameraInside ? pitch : 1.5f);
-            travelSound.fadeIn(maxVolume * (isCameraInside ? 1.5f : 0.8f));
+            travelSound.approachPitch(pitch);
+            travelSound.fadeIn(volume);
         }
 
-        @OnlyIn(Dist.CLIENT)
-        private static void tickClientPlayerSounds() {
-            if (!isClientPlayerInTravel && travelSound != null)
-                if (travelSound.isFaded())
-                    travelSound.stopSound();
-                else
-                    travelSound.fadeOut();
-            isClientPlayerInTravel = false;
+        private static void stop() {
+            if (travelSound == null) return;
+            travelSound.stopSound();
+            travelSound = null;
         }
     }
 
@@ -144,12 +137,10 @@ public class TubeSoundManager {
     }
 
     public static void playTubeSuctionSound(LivingEntity entity, Vec3 pos, float baseVolume, float basePitch) {
+        if (entity.level().isClientSide) return;
         RandomSource random = entity.level().random;
-        float pitch = basePitch + random.nextFloat() * 0.4F;
-        int seed = random.nextInt(1000);
-        for (Player oPlayer : entity.level().players()) {
-            ((ServerPlayer) oPlayer).connection.send(new ClientboundSoundPacket(ModSounds.HYPERTUBE_SUCTION,
-                    SoundSource.BLOCKS, pos.x, pos.y, pos.z, baseVolume, pitch, seed));
-        }
+        float pitch = Mth.clamp(basePitch + random.nextFloat() * 0.2f, 0.65f, 1.8f);
+        entity.level().playSound(null, pos.x, pos.y, pos.z, ModSounds.HYPERTUBE_SUCTION.get(),
+                SoundSource.BLOCKS, baseVolume, pitch);
     }
 }

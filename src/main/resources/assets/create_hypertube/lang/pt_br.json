@@ -1,4 +1,8 @@
 {
+  "hypertube.hud.splitter.front": "Em frente",
+  "hypertube.hud.splitter.left": "Esquerda",
+  "hypertube.hud.splitter.right": "Direita",
+  "hypertube.hud.splitter.forced": "Rota forçada",
   "itemGroup.create_hypertube": "Create: Hypertubo",
   "block.create_hypertube.hypertube_accelerator": "Bloco Acelerador de Hypertubo",
   "block.create_hypertube.hypertube_entrance": "Bloco de Entrada do Hypertubo",

@@ -3,7 +3,6 @@ package com.pedrorok.hypertube.core.travel.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.pedrorok.hypertube.blocks.HyperJunctionBlock;
 import com.pedrorok.hypertube.blocks.blockentities.HyperJunctionBlockEntity;
-import com.pedrorok.hypertube.core.camera.DetachedCameraController;
 import com.pedrorok.hypertube.core.connection.BezierConnection;
 import com.pedrorok.hypertube.core.connection.interfaces.IConnection;
 import com.pedrorok.hypertube.core.data.JunctionMode;
@@ -20,6 +19,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Tuple;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -31,6 +31,10 @@ import org.jetbrains.annotations.Nullable;
  * @project Create Hypertube
  */
 public class ClientTravelPathRender {
+    private static final Component STRAIGHT = Component.translatable("hypertube.hud.splitter.front");
+    private static final Component LEFT = Component.translatable("hypertube.hud.splitter.left");
+    private static final Component RIGHT = Component.translatable("hypertube.hud.splitter.right");
+    private static final Component FORCED = Component.translatable("hypertube.hud.splitter.forced");
 
     @Nullable
     private static Direction lastValidDirection = null;
@@ -60,7 +64,10 @@ public class ClientTravelPathRender {
         Level level = player.level();
         BlockPos junctionPos = data.getLastBlockPos();
         if (!level.hasChunkAt(junctionPos)
-                || !(level.getBlockEntity(junctionPos) instanceof HyperJunctionBlockEntity junctionBlock)) return;
+                || !(level.getBlockEntity(junctionPos) instanceof HyperJunctionBlockEntity junctionBlock)) {
+            junctionReady = false;
+            return;
+        }
 
         if (!junctionReady) {
             var state = junctionBlock.getBlockState();
@@ -97,7 +104,7 @@ public class ClientTravelPathRender {
 
         boolean inverted = connection.isInverted(junctionPos);
         BlockPos pos = connection.getFromPos().pos();
-        TubePulseRenderer.start(pos, connection, inverted, 8, 0.08f, 0.6f, canChangeDirection ? ModColors.GREEN : ModColors.ORANGE, 5, false);
+        TubePulseRenderer.start(pos, connection, inverted, 3, 0.15f, 0.6f, canChangeDirection ? ModColors.GREEN : ModColors.ORANGE, 5, false);
     }
 
     public static void renderOverlay(GuiGraphics guiGraphics, float partialTick) {
@@ -108,29 +115,30 @@ public class ClientTravelPathRender {
 
         if (!junctionReady || mc.getCameraEntity() == null) return;
         LocalPlayer player = mc.player;
-        if (player == null || ClientTravelPathMover.getData(player.getId()) == null) return;
+        if (player == null) return;
+        ClientTravelPathMover.PathData path = ClientTravelPathMover.getData(player.getId());
+        if (path == null || !path.isJunctionEnd() || path.getJunctionDirection() == null) return;
         if (!player.getPersistentData().getBoolean(TravelConstants.TRAVEL_TAG)) return;
         if (lastValidDirection == null) return;
 
+        int x = guiGraphics.guiWidth() / 2;
+        int y = guiGraphics.guiHeight() * 2 / 3;
+        float diff = AngleHelper.getShortestAngleDiff(
+                mc.gameRenderer.getMainCamera().getYRot(), lastValidDirection.toYRot());
+        float snappedAngle = 22.5f * Math.round(diff / 22.5f);
         PoseStack poseStack = guiGraphics.pose();
         poseStack.pushPose();
-        poseStack.translate((double) guiGraphics.guiWidth() / 2 - 91, guiGraphics.guiHeight() / 1.5, 0);
-
-        // Direction
-
-        float direction = lastValidDirection.toYRot();
-
-        float snapSize = 22.5f;
-        float diff = AngleHelper.getShortestAngleDiff(DetachedCameraController.get().getYaw(), direction);
-        if (Math.abs(diff) < 60)
-            diff = 0;
-
-        float snappedAngle = (snapSize * Math.round(diff / snapSize)) % 360f;
-
-        poseStack.translate(91, -9, 0);
+        poseStack.translate(x, y - 9, 0);
         poseStack.scale(0.925f, 0.925f, 1);
         RenderUtils.directionArrow(poseStack, 0, 0, 1, canChangeDirection ? 0xffffff : ModColors.ORANGE, snappedAngle);
-
         poseStack.popPose();
+
+        Direction approach = path.getJunctionDirection();
+        Component exit = lastValidDirection == approach ? STRAIGHT
+                : lastValidDirection == approach.getCounterClockWise() ? LEFT : RIGHT;
+        guiGraphics.drawCenteredString(mc.font, exit, x, y + 1, 0xffffff);
+        if (!canChangeDirection) {
+            guiGraphics.drawCenteredString(mc.font, FORCED, x, y + 12, 0xffffff);
+        }
     }
 }

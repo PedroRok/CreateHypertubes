@@ -60,13 +60,13 @@ public class ClientEvents {
         if (!isGameActive()) return;
 
         if (isPreEvent) {
-            TubeSoundManager.tickClientPlayerSounds();
             TubeEscapeHandler.onClientTick();
             return;
         }
         TubePlacement.clientTick();
         DetachedCameraController.tickCamera();
         ClientTravelPathMover.onClientTick();
+        TubeSoundManager.tickClientPlayerSounds();
     }
 
     @SubscribeEvent
@@ -92,6 +92,8 @@ public class ClientEvents {
     public static void onLevelUnload(LevelEvent.Unload event) {
         if (!(event.getLevel() instanceof ClientLevel level)) return;
         ClientTravelPathMover.clearPaths(level);
+        TubePulseRenderer.clear();
+        TubeSoundManager.stopClientSounds();
         DetachedPlayerDirController.get().setDetached(false);
         DetachedCameraController.get().reset();
     }
@@ -99,6 +101,7 @@ public class ClientEvents {
     @SubscribeEvent
     public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
         ClientTravelPathMover.stopMoving(event.getOldPlayer().getId());
+        TubeSoundManager.stopClientSounds();
         DetachedPlayerDirController.get().setDetached(false);
         DetachedCameraController.get().reset();
     }
@@ -147,7 +150,7 @@ public class ClientEvents {
     @SubscribeEvent
     public static void onRenderEntity(RenderLivingEvent.Pre event) {
         LivingEntity entity = event.getEntity();
-        if (!entity.getPersistentData().getBoolean(TravelConstants.TRAVEL_TAG)) return;
+        if (!TravelManager.hasHyperTubeData(entity) || TravelManager.isRidingRagdoll(entity)) return;
         PoseStack poseStack = event.getPoseStack();
         TravellerEntity travellerEntity = TravelConstants.Client.ENTITIES_RENDER
                 .get(entity.getType());
@@ -160,7 +163,7 @@ public class ClientEvents {
     @SubscribeEvent
     public static void onRenderEntityPost(RenderLivingEvent.Post event) {
         LivingEntity entity = event.getEntity();
-        if (!entity.getPersistentData().getBoolean(TravelConstants.TRAVEL_TAG)) return;
+        if (!TravelManager.hasHyperTubeData(entity) || TravelManager.isRidingRagdoll(entity)) return;
         event.getPoseStack().popPose();
     }
 }

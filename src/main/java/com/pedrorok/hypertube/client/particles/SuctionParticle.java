@@ -44,10 +44,9 @@ public class SuctionParticle extends TextureSheetParticle {
         float progress = (float) this.age / this.lifetime;
         float velocityMultiplier = ACCELERATION_FACTOR * (progress * progress);
 
-        Vec3 newVelocity = initialVelocity.scale(velocityMultiplier);
-        this.x += newVelocity.x;
-        this.y += newVelocity.y;
-        this.z += newVelocity.z;
+        this.x += initialVelocity.x * velocityMultiplier;
+        this.y += initialVelocity.y * velocityMultiplier;
+        this.z += initialVelocity.z * velocityMultiplier;
 
         if (progress < 0.5)
             this.alpha = progress;

@@ -1,4 +1,8 @@
 {
+  "hypertube.hud.splitter.front": "Straight",
+  "hypertube.hud.splitter.left": "Left",
+  "hypertube.hud.splitter.right": "Right",
+  "hypertube.hud.splitter.forced": "Forced route",
   "itemGroup.create_hypertube": "Create: Hypertube",
   "block.create_hypertube.hypertube_accelerator": "Hypertube Accelerator Block",
   "block.create_hypertube.hypertube_entrance": "Hypertube Entrance Block",

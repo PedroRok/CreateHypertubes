@@ -12,6 +12,7 @@ public class ClientConfig {
     private static final ClientConfig INSTANCE;
 
     public final ModConfigSpec.BooleanValue ALLOW_FPV_INSIDE_TUBE;
+    public final ModConfigSpec.BooleanValue TUBE_VISUAL_EFFECTS;
 
     private ClientConfig(ModConfigSpec.Builder builder) {
         builder.comment("Change these settings to customize the client-side behavior of the mod.")
@@ -21,6 +22,9 @@ public class ClientConfig {
                 .comment("Allow first-person view inside the tube. Default is false for better experience.")
                 .translation("hypertube.config.client.allowFPVInsideTube")
                 .define("allowFPVInsideTheTube", false);
+        TUBE_VISUAL_EFFECTS = builder
+                .comment("Show in-world suction particles, acceleration particles and splitter pulses.")
+                .define("tubeVisualEffects", true);
 
         builder.pop();
     }
@@ -29,6 +33,10 @@ public class ClientConfig {
         Pair<ClientConfig, ModConfigSpec> pair = new ModConfigSpec.Builder().configure(ClientConfig::new);
         INSTANCE = pair.getLeft();
         SPEC = pair.getRight();
+    }
+
+    public static boolean areTubeVisualEffectsEnabled() {
+        return SPEC.isLoaded() && INSTANCE.TUBE_VISUAL_EFFECTS.get();
     }
 
     public static ClientConfig get() {

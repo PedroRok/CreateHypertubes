@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.pedrorok.hypertube.core.travel.client.ClientTravelPathMover;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
 
 import java.util.function.BiConsumer;
 
@@ -36,7 +35,6 @@ public record TravellerEntity(BiConsumer<LivingEntity, PoseStack> renderEntityOn
 
     public static TravellerEntity ofFish(float size) {
         BiConsumer<LivingEntity, PoseStack> renderAnimal = (entity, poseStack) -> {
-            entity.setPose(Pose.SWIMMING);
             poseStack.pushPose();
             poseStack.translate(0, 0.1, 0);
             poseStack.mulPose(Axis.YP.rotationDegrees(-entity.getYRot() + 90));
