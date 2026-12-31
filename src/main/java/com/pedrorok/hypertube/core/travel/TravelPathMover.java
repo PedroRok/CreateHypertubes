@@ -13,6 +13,7 @@ import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Tuple;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -24,6 +25,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -41,6 +43,8 @@ public class TravelPathMover {
     private final Consumer<EndTravelData> onFinishCallback;
     @Getter
     private final BlockPos lastPos;
+    @Getter
+    private final ResourceKey<Level> originDimension;
 
     // junction data
     private final boolean isJunction;
@@ -66,6 +70,7 @@ public class TravelPathMover {
             add(entrance.getBlockPos());
         }};
         this.lastPos = data.getLastBlockPos();
+        this.originDimension = entrance.getLevel() != null ? entrance.getLevel().dimension() : entity.level().dimension();
         actionPoints.add(this.lastPos);
         this.travelSpeed = travelSpeed;
 
@@ -118,6 +123,10 @@ public class TravelPathMover {
 
     @SuppressWarnings("D")
     public void tickEntity(LivingEntity entity) {
+        if (!Objects.equals(entity.level().dimension(), originDimension)) {
+            onFinishCallback.accept(EndTravelData.forced(entity));
+            return;
+        }
         if (entity.isSpectator() || !entity.isAlive()) {
             onFinishCallback.accept(EndTravelData.forced(entity, isJunction, chosenDirection));
             return;
