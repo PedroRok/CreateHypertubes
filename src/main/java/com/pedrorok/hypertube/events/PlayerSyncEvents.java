@@ -35,6 +35,7 @@ public class PlayerSyncEvents {
     @SubscribeEvent
     public static void onPlayerChangeDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
+            TravelManager.cancelTravel(serverPlayer);
             syncAllStatesToPlayer(serverPlayer);
             syncPlayerStateToAll(serverPlayer, false);
         }

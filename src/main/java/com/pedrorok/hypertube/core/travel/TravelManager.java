@@ -34,6 +34,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.Objects;
 import java.util.UUID;
 
 import static com.pedrorok.hypertube.core.travel.TravelConstants.*;
@@ -52,6 +53,7 @@ public class TravelManager {
     @SuppressWarnings("D")
     public static boolean tryStartTravel(LivingEntity entity, BlockEntity blockEntity, Direction facingDirection, float speed) {
         if (blockEntity == null || isRidingRagdoll(entity)) return false;
+        if (blockEntity.getLevel() != null && !Objects.equals(blockEntity.getLevel().dimension(), entity.level().dimension())) return false;
         BlockState state = blockEntity.getBlockState();
         BlockPos pos = blockEntity.getBlockPos();
         boolean isJunction = state.getBlock() instanceof HyperJunctionBlock;
@@ -133,6 +135,22 @@ public class TravelManager {
         finishTravel(EndTravelData.forced(player));
     }
 
+    public static void cancelTravel(LivingEntity entity) {
+        if (entity.level().isClientSide) return;
+        boolean removed = travelDataMap.remove(entity.getUUID()) != null;
+        boolean hadTag = hasHyperTubeData(entity);
+        if (!removed && !hadTag) return;
+        entity.getPersistentData().putBoolean(TRAVEL_TAG, false);
+        cleanupInterruptedTravel(entity, "dimension change");
+    }
+
+    private static void cleanupInterruptedTravel(LivingEntity entity, String reason) {
+        Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, null));
+        entity.refreshDimensions();
+        syncPersistentData(entity);
+        HypertubeMod.LOGGER.debug("Travel interrupted by {}: {}", reason, entity.getName().getString());
+    }
+
     private static void finishTravel(EndTravelData data) {
         final boolean forced = data.isForced();
         final LivingEntity entity = data.entity();
@@ -141,13 +159,14 @@ public class TravelManager {
         TravelPathMover pathMover = travelDataMap.remove(entity.getUUID());
         entity.getPersistentData().putBoolean(TRAVEL_TAG, false);
         if (isRidingRagdoll(entity)) {
-            Mods.SABLE.executeIfInstalled(() -> () -> SableCompat.stickToSubLevel(entity, null));
-            entity.refreshDimensions();
-            syncPersistentData(entity);
-            HypertubeMod.LOGGER.debug("Travel interrupted by ragdoll mount: {}", entity.getName().getString());
+            cleanupInterruptedTravel(entity, "ragdoll mount");
             return;
         }
         if (pathMover == null) return;
+        if (!Objects.equals(level.dimension(), pathMover.getOriginDimension())) {
+            cleanupInterruptedTravel(entity, "dimension change");
+            return;
+        }
         entity.getPersistentData().putLong(LAST_TRAVEL_TIME, System.currentTimeMillis() + DEFAULT_TRAVEL_TIME);
         entity.getPersistentData().putLong(LAST_TRAVEL_BLOCKPOS, pathMover.getLastPos().asLong());
         float finalSpeed = pathMover.getTravelSpeed();
@@ -209,6 +228,7 @@ public class TravelManager {
     public static void changeDirection(MoveDirection direction, UUID entityUuid, Level level) {
         TravelPathMover travelPathMover = travelDataMap.get(entityUuid);
         if (travelPathMover == null) return;
+        if (!Objects.equals(level.dimension(), travelPathMover.getOriginDimension())) return;
 
         Direction junctionDirection = travelPathMover.getJunctionDirection();
         if (junctionDirection == null) return;
@@ -239,6 +259,10 @@ public class TravelManager {
             return;
         }
         TravelPathMover travelPathData = travelDataMap.get(entity.getUUID());
+        if (!Objects.equals(entity.level().dimension(), travelPathData.getOriginDimension())) {
+            cancelTravel(entity);
+            return;
+        }
         entity.resetFallDistance();
         travelPathData.tickEntity(entity);
     }
